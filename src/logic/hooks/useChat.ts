@@ -4,6 +4,149 @@ import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '@/backend/supabase/client'
 import { useChatStore } from '@/logic/store'
 
+const getCookie = (name: string) => {
+    if (typeof document === 'undefined') return null
+    const value = `; ${document.cookie}`
+    const parts = value.split(`; ${name}=`)
+    if (parts.length === 2) return decodeURIComponent(parts.pop()?.split(';').shift() || '')
+    return null
+}
+
+const MOCK_CONTACTS = [
+    { id: 'sarah-id', username: 'Sarah', avatar_url: 'https://api.dicebear.com/7.x/initials/svg?seed=Sarah', status: 'Coffee lover ☕ | Always chill' },
+    { id: 'marcus-id', username: 'Marcus', avatar_url: 'https://api.dicebear.com/7.x/initials/svg?seed=Marcus', status: 'Focusing on Q3 metrics 📈' },
+    { id: 'jessica-id', username: 'Jessica', avatar_url: 'https://api.dicebear.com/7.x/initials/svg?seed=Jessica', status: 'Catching flights, not feelings ✈️' }
+]
+
+const DEFAULT_GUEST_ROOMS = [
+    {
+        id: 'room-sarah',
+        name: 'Sarah',
+        type: 'private',
+        image_url: 'https://api.dicebear.com/7.x/initials/svg?seed=Sarah',
+        is_online: true,
+        other_user_id: 'sarah-id',
+        last_message: 'Maybe around 4 PM? I have to finish a quick task first.',
+        last_message_at: new Date(Date.now() - 3600000).toISOString() // 1 hour ago
+    },
+    {
+        id: 'room-marcus',
+        name: 'Marcus',
+        type: 'private',
+        image_url: 'https://api.dicebear.com/7.x/initials/svg?seed=Marcus',
+        is_online: false,
+        other_user_id: 'marcus-id',
+        last_message: 'Hi, did you get a chance to review the Q3 slide deck yet?',
+        last_message_at: new Date(Date.now() - 10800000).toISOString() // 3 hours ago
+    },
+    {
+        id: 'room-jessica',
+        name: 'Jessica',
+        type: 'private',
+        image_url: 'https://api.dicebear.com/7.x/initials/svg?seed=Jessica',
+        is_online: true,
+        other_user_id: 'jessica-id',
+        last_message: "It's much better now that you texted. Can't wait to see you!",
+        last_message_at: new Date(Date.now() - 18000000).toISOString() // 5 hours ago
+    }
+]
+
+const DEFAULT_GUEST_MESSAGES = [
+    {
+        id: 'msg-s1',
+        room_id: 'room-sarah',
+        sender_id: 'sarah-id',
+        content: 'Hey! Are we still on for coffee later? ☕',
+        type: 'text',
+        status: 'read',
+        created_at: new Date(Date.now() - 7200000).toISOString()
+    },
+    {
+        id: 'msg-s2',
+        room_id: 'room-sarah',
+        sender_id: 'guest-user-id',
+        content: 'Yeah, totally! What time works for you?',
+        type: 'text',
+        status: 'read',
+        created_at: new Date(Date.now() - 5400000).toISOString()
+    },
+    {
+        id: 'msg-s3',
+        room_id: 'room-sarah',
+        sender_id: 'sarah-id',
+        content: 'Maybe around 4 PM? I have to finish a quick task first. Let me know if that works!',
+        type: 'text',
+        status: 'delivered',
+        created_at: new Date(Date.now() - 3600000).toISOString()
+    },
+    {
+        id: 'msg-m1',
+        room_id: 'room-marcus',
+        sender_id: 'marcus-id',
+        content: "Hi, did you get a chance to review the Q3 slide deck yet? Let's make sure the metrics are locked in.",
+        type: 'text',
+        status: 'delivered',
+        created_at: new Date(Date.now() - 10800000).toISOString()
+    },
+    {
+        id: 'msg-j1',
+        room_id: 'room-jessica',
+        sender_id: 'jessica-id',
+        content: 'Thinking of you... hope your day is going well! ❤️',
+        type: 'text',
+        status: 'read',
+        created_at: new Date(Date.now() - 86400000).toISOString()
+    },
+    {
+        id: 'msg-j2',
+        room_id: 'room-jessica',
+        sender_id: 'guest-user-id',
+        content: 'Aww, thank you! Hope yours is too.',
+        type: 'text',
+        status: 'read',
+        created_at: new Date(Date.now() - 43200000).toISOString()
+    },
+    {
+        id: 'msg-j3',
+        room_id: 'room-jessica',
+        sender_id: 'jessica-id',
+        content: "It's much better now that you texted. Can't wait to see you this weekend!",
+        type: 'text',
+        status: 'delivered',
+        created_at: new Date(Date.now() - 18000000).toISOString()
+    }
+]
+
+const getGuestRooms = (userId: string) => {
+    if (typeof window === 'undefined') return DEFAULT_GUEST_ROOMS
+    const stored = localStorage.getItem(`forreal_guest_rooms_${userId}`)
+    if (stored) return JSON.parse(stored)
+    localStorage.setItem(`forreal_guest_rooms_${userId}`, JSON.stringify(DEFAULT_GUEST_ROOMS))
+    return DEFAULT_GUEST_ROOMS
+}
+
+const saveGuestRooms = (userId: string, rooms: any[]) => {
+    if (typeof window === 'undefined') return
+    localStorage.setItem(`forreal_guest_rooms_${userId}`, JSON.stringify(rooms))
+}
+
+const getGuestMessages = (userId: string) => {
+    if (typeof window === 'undefined') return DEFAULT_GUEST_MESSAGES
+    const stored = localStorage.getItem(`forreal_guest_messages_${userId}`)
+    if (stored) {
+        const list = JSON.parse(stored)
+        return list.map((m: any) => m.sender_id === 'guest-user-id' ? { ...m, sender_id: userId } : m)
+    }
+    const mappedDefault = DEFAULT_GUEST_MESSAGES.map((m: any) => m.sender_id === 'guest-user-id' ? { ...m, sender_id: userId } : m)
+    localStorage.setItem(`forreal_guest_messages_${userId}`, JSON.stringify(mappedDefault))
+    return mappedDefault
+}
+
+const saveGuestMessages = (userId: string, messages: any[]) => {
+    if (typeof window === 'undefined') return
+    localStorage.setItem(`forreal_guest_messages_${userId}`, JSON.stringify(messages))
+}
+
 export function useChat() {
     const {
         currentUser,
@@ -22,10 +165,23 @@ export function useChat() {
         setRoomMode
     } = useChatStore()
     const [loading, setLoading] = useState(true)
+    const [typingRooms, setTypingRooms] = useState<Record<string, boolean>>({})
 
     // Fetch current user
     useEffect(() => {
         const fetchUser = async () => {
+            const guestCookie = getCookie('forreal_guest_user')
+            if (guestCookie) {
+                try {
+                    const guestData = JSON.parse(guestCookie)
+                    setCurrentUser(guestData)
+                    setLoading(false)
+                    return
+                } catch (e) {
+                    console.error('Failed to parse guest user cookie', e)
+                }
+            }
+
             const { data: { user } } = await supabase.auth.getUser()
             if (user) {
                 const { data: profile } = await supabase
@@ -66,6 +222,12 @@ export function useChat() {
         if (!currentUser) return
 
         const fetchRooms = async () => {
+            if (currentUser.id.startsWith('guest-') || currentUser.isGuest) {
+                const guestRooms = getGuestRooms(currentUser.id)
+                setRooms(guestRooms)
+                return
+            }
+
             const { data } = await supabase
                 .from('room_participants')
                 .select(`
@@ -143,6 +305,42 @@ export function useChat() {
     useEffect(() => {
         if (!currentUser) return
 
+        if (currentUser.id.startsWith('guest-') || currentUser.isGuest) {
+            const fetchGuestUnreadCounts = () => {
+                const allMsgs = getGuestMessages(currentUser.id)
+                const counts: Record<string, number> = {}
+                const roomsGrouped: Record<string, any[]> = allMsgs.reduce((acc: any, msg: any) => {
+                    if (!acc[msg.room_id]) acc[msg.room_id] = []
+                    acc[msg.room_id].push(msg)
+                    return acc
+                }, {})
+
+                Object.entries(roomsGrouped).forEach(([roomId, msgs]) => {
+                    const sortedMsgs = [...msgs].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+                    let unrespondedCount = 0
+                    for (const msg of sortedMsgs) {
+                        if (msg.sender_id === currentUser.id) {
+                            break
+                        } else {
+                            unrespondedCount++
+                        }
+                    }
+                    if (unrespondedCount > 0) {
+                        counts[roomId] = unrespondedCount
+                    }
+                })
+
+                const currentUnread = useChatStore.getState().unreadCounts
+                Object.entries(counts).forEach(([roomId, count]) => {
+                    if (currentUnread[roomId] !== count) {
+                        setUnreadCount(roomId, count)
+                    }
+                })
+            }
+            fetchGuestUnreadCounts()
+            return
+        }
+
         const fetchUnreadCounts = async () => {
             // Logic: For each room, find the timestamp of the last message sent by the current user.
             // Then count all messages from others that were sent AFTER that timestamp.
@@ -189,8 +387,11 @@ export function useChat() {
                     }
                 })
 
+                const currentUnread = useChatStore.getState().unreadCounts
                 Object.entries(counts).forEach(([roomId, count]) => {
-                    setUnreadCount(roomId, count)
+                    if (currentUnread[roomId] !== count) {
+                        setUnreadCount(roomId, count)
+                    }
                 })
             }
         }
@@ -208,8 +409,9 @@ export function useChat() {
                 const newMsg = payload.new
                 if (newMsg.sender_id !== currentUser.id) {
                     if (newMsg.room_id !== activeRoomId) {
-                        // Increment unread count for the room
-                        const currentCount = unreadCounts[newMsg.room_id] || 0
+                        // Increment unread count for the room using state fetched directly
+                        const latestUnreadCounts = useChatStore.getState().unreadCounts
+                        const currentCount = latestUnreadCounts[newMsg.room_id] || 0
                         setUnreadCount(newMsg.room_id, currentCount + 1)
                     }
                 }
@@ -219,13 +421,40 @@ export function useChat() {
         return () => {
             supabase.removeChannel(globalChannel)
         }
-    }, [currentUser, activeRoomId, unreadCounts, setUnreadCount])
+    }, [currentUser, activeRoomId, setUnreadCount])
 
     // Fetch messages for active room
     useEffect(() => {
         if (!activeRoomId) {
             setMessages([])
             return
+        }
+
+        if (currentUser && (currentUser.id.startsWith('guest-') || currentUser.isGuest)) {
+            const fetchGuestMessages = () => {
+                const allMsgs = getGuestMessages(currentUser.id)
+                const filtered = allMsgs.filter((m: any) => m.room_id === activeRoomId)
+                setMessages(filtered)
+            }
+            fetchGuestMessages()
+
+            // Mark all messages from other user as read
+            const allMsgs = getGuestMessages(currentUser.id)
+            const updated = allMsgs.map((m: any) => {
+                if (m.room_id === activeRoomId && m.sender_id !== currentUser.id && m.status !== 'read') {
+                    return { ...m, status: 'read' }
+                }
+                return m
+            })
+            saveGuestMessages(currentUser.id, updated)
+
+            const pollInterval = setInterval(() => {
+                fetchGuestMessages()
+            }, 1000)
+
+            return () => {
+                clearInterval(pollInterval)
+            }
         }
 
         const fetchMessages = async () => {
@@ -252,6 +481,13 @@ export function useChat() {
                 config: {
                     broadcast: { self: false }
                 }
+            })
+            .on('broadcast', { event: 'typing' }, (payload) => {
+                console.log('⌨️ Someone is typing...', payload)
+                setTypingRooms(prev => ({ ...prev, [activeRoomId]: true }))
+                setTimeout(() => {
+                    setTypingRooms(prev => ({ ...prev, [activeRoomId]: false }))
+                }, 2000)
             })
             .on('postgres_changes', {
                 event: 'INSERT',
@@ -313,6 +549,7 @@ export function useChat() {
     // Safety: Ensure active room exists in rooms list
     useEffect(() => {
         if (!activeRoomId || !currentUser) return
+        if (currentUser.id.startsWith('guest-') || currentUser.isGuest) return
 
         const activeRoomExists = rooms.find(r => r.id === activeRoomId)
         if (!activeRoomExists) {
@@ -364,8 +601,103 @@ export function useChat() {
         }
     }, [activeRoomId, rooms, currentUser, setRooms])
 
+    // Auto-initialize mode for guest rooms when active room changes
+    useEffect(() => {
+        if (!activeRoomId || !currentUser) return
+        if (currentUser.id.startsWith('guest-') || currentUser.isGuest) {
+            const currentMode = roomModes[activeRoomId]
+            if (!currentMode) {
+                if (activeRoomId === 'room-sarah') setRoomMode(activeRoomId, 'chill')
+                else if (activeRoomId === 'room-marcus') setRoomMode(activeRoomId, 'work')
+                else if (activeRoomId === 'room-jessica') setRoomMode(activeRoomId, 'love')
+                else setRoomMode(activeRoomId, 'chill')
+            }
+        }
+    }, [activeRoomId, currentUser, roomModes, setRoomMode])
+
     const sendMessage = async (content: string, type: 'text' | 'image' | 'audio' = 'text') => {
         if (!currentUser || !activeRoomId) return
+
+        if (currentUser.id.startsWith('guest-') || currentUser.isGuest) {
+            const newMsg = {
+                id: 'msg-' + Date.now(),
+                room_id: activeRoomId,
+                sender_id: currentUser.id,
+                content,
+                type,
+                status: 'sent',
+                created_at: new Date().toISOString()
+            }
+
+            const currentMsgs = getGuestMessages(currentUser.id)
+            const updatedMessages = [...currentMsgs, newMsg]
+            saveGuestMessages(currentUser.id, updatedMessages)
+
+            const currentRoom = rooms.find(r => r.id === activeRoomId)
+            const updatedRooms = rooms.map(r => r.id === activeRoomId ? { ...r, last_message: content, last_message_at: newMsg.created_at } : r)
+            saveGuestRooms(currentUser.id, updatedRooms)
+            setRooms(updatedRooms)
+            addMessage(newMsg)
+
+            // Simulate partner typing and reply
+            const otherUserId = currentRoom?.other_user_id || 'partner-id'
+            setTypingRooms(prev => ({ ...prev, [activeRoomId]: true }))
+
+            setTimeout(() => {
+                setTypingRooms(prev => ({ ...prev, [activeRoomId]: false }))
+
+                let responseText = "That sounds interesting! Let's chat more about it."
+                const lowerContent = content.toLowerCase()
+
+                if (otherUserId === 'sarah-id') {
+                    if (lowerContent.includes('coffee') || lowerContent.includes('time') || lowerContent.includes('4')) {
+                        responseText = "Sounds perfect! See you at 4 PM ☕"
+                    } else if (lowerContent.includes('how') || lowerContent.includes('going')) {
+                        responseText = "Pretty good, just wrapping up some things. How about you?"
+                    } else {
+                        responseText = "Haha love that! Let's talk more when we meet."
+                    }
+                } else if (otherUserId === 'marcus-id') {
+                    if (lowerContent.includes('yes') || lowerContent.includes('reviewed') || lowerContent.includes('slide') || lowerContent.includes('deck')) {
+                        responseText = "Excellent, thanks. Please update slide 5 with the latest numbers."
+                    } else if (lowerContent.includes('no') || lowerContent.includes('not yet')) {
+                        responseText = "No problem, please try to look at it before the 5 PM sync."
+                    } else {
+                        responseText = "Thanks for the update. Let's make sure we align on this."
+                    }
+                } else if (otherUserId === 'jessica-id') {
+                    if (lowerContent.includes('love') || lowerContent.includes('miss') || lowerContent.includes('see')) {
+                        responseText = "Aww, you're the best! Miss you too. Can't wait for dinner ❤️"
+                    } else if (lowerContent.includes('weekend')) {
+                        responseText = "Yes! I've been looking forward to it all week."
+                    } else {
+                        responseText = "That is so sweet of you to say! Tell me more about your day."
+                    }
+                }
+
+                const replyMsg = {
+                    id: 'msg-' + (Date.now() + 1),
+                    room_id: activeRoomId,
+                    sender_id: otherUserId,
+                    content: responseText,
+                    type: 'text' as const,
+                    status: 'delivered' as const,
+                    created_at: new Date().toISOString()
+                }
+
+                const currentMsgsAfter = getGuestMessages(currentUser.id)
+                saveGuestMessages(currentUser.id, [...currentMsgsAfter, replyMsg])
+
+                const curRooms = getGuestRooms(currentUser.id)
+                const updatedRms = curRooms.map((r: any) => r.id === activeRoomId ? { ...r, last_message: responseText, last_message_at: replyMsg.created_at } : r)
+                saveGuestRooms(currentUser.id, updatedRms)
+                setRooms(updatedRms)
+                addMessage(replyMsg)
+            }, 1500)
+
+            setUnreadCount(activeRoomId, 0)
+            return
+        }
 
         // Check if recipient is online to determine initial status
         let initialStatus = 'sent'
@@ -394,6 +726,13 @@ export function useChat() {
     const deleteMessage = async (messageId: string) => {
         if (!currentUser) return
 
+        if (currentUser.id.startsWith('guest-') || currentUser.isGuest) {
+            setMessages(messages.filter(m => m.id !== messageId))
+            const currentMsgs = getGuestMessages(currentUser.id)
+            saveGuestMessages(currentUser.id, currentMsgs.filter((m: any) => m.id !== messageId))
+            return
+        }
+
         // Optimistic update
         setMessages(messages.filter(m => m.id !== messageId))
 
@@ -413,20 +752,35 @@ export function useChat() {
     const reactToMessage = async (messageId: string, emoji: string) => {
         if (!currentUser) return
 
+        if (currentUser.id.startsWith('guest-') || currentUser.isGuest) {
+            const message = messages.find(m => m.id === messageId)
+            if (!message) return
+            const currentReactions = message.reactions || {}
+            const newReactions = { ...currentReactions }
+            const userIds = newReactions[emoji] || []
+
+            if (userIds.includes(currentUser.id)) {
+                newReactions[emoji] = userIds.filter((id: string) => id !== currentUser.id)
+            } else {
+                newReactions[emoji] = [...userIds, currentUser.id]
+            }
+
+            if (newReactions[emoji].length === 0) {
+                delete newReactions[emoji]
+            }
+
+            updateMessage(messageId, { reactions: newReactions })
+            const currentMsgs = getGuestMessages(currentUser.id)
+            saveGuestMessages(currentUser.id, currentMsgs.map((m: any) => m.id === messageId ? { ...m, reactions: newReactions } : m))
+            return
+        }
+
         // Find message
         const message = messages.find(m => m.id === messageId)
         if (!message) return
 
         const currentReactions = message.reactions || {}
-        // Toggle reaction for current user: { "👍": ["userId1", "userId2"] }
-        // Or simpler: { "userId": "👍" } -> Limit 1 reaction per user?
-        // Let's go with array of users per emoji: { "👍": ["user1"] }
-
-        // Actually simpler for MVP: Array of objects { emoji, user_id } stored in JSONB
-        // Or just let Supabase handle it via a separate table?
-        // The prompt implies a "reactions" column. Let's assume it's JSONB: { "👍": [uid1, uid2], "❤️": [] }
-
-        let newReactions = { ...currentReactions }
+        const newReactions = { ...currentReactions }
         const userIds = newReactions[emoji] || []
 
         if (userIds.includes(currentUser.id)) {
@@ -458,6 +812,8 @@ export function useChat() {
 
     const sendTyping = async () => {
         if (!activeRoomId) return
+        if (currentUser?.id.startsWith('guest-') || currentUser?.isGuest) return
+
         await supabase.channel(`room:${activeRoomId}`).send({
             type: 'broadcast',
             event: 'typing',
@@ -467,6 +823,10 @@ export function useChat() {
 
     const searchUsers = useCallback(async (query: string) => {
         if (!query.trim()) return []
+        if (currentUser && (currentUser.id.startsWith('guest-') || currentUser.isGuest)) {
+            return MOCK_CONTACTS.filter(c => c.username.toLowerCase().includes(query.toLowerCase()))
+        }
+
         try {
             const { data, error } = await supabase
                 .from('profiles')
@@ -484,7 +844,7 @@ export function useChat() {
             console.error('Search exception:', e)
             return []
         }
-    }, [currentUser?.id])
+    }, [currentUser])
 
     // Simple UUID generator to avoid crypto issues
     const uuidv4 = () => {
@@ -496,6 +856,30 @@ export function useChat() {
 
     const createPrivateRoom = async (otherUserId: string) => {
         if (!currentUser) return null
+
+        if (currentUser.id.startsWith('guest-') || currentUser.isGuest) {
+            const existingRoom = rooms.find(r => r.type === 'private' && r.other_user_id === otherUserId)
+            if (existingRoom) {
+                return existingRoom.id
+            }
+            const newRoomId = 'room-' + otherUserId
+            const contact = MOCK_CONTACTS.find(c => c.id === otherUserId)
+            const newRoomObj = {
+                id: newRoomId,
+                created_at: new Date().toISOString(),
+                type: 'private',
+                name: contact?.username || 'User',
+                image_url: contact?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${otherUserId}`,
+                other_user_id: otherUserId,
+                is_online: true,
+                last_message: 'Chat started',
+                last_message_at: new Date().toISOString()
+            }
+            const updatedRooms = [newRoomObj, ...rooms]
+            saveGuestRooms(currentUser.id, updatedRooms)
+            setRooms(updatedRooms)
+            return newRoomId
+        }
 
         // 1. Check if room exists in local state
         const existingRoom = rooms.find(r => r.type === 'private' && r.other_user_id === otherUserId)
@@ -566,6 +950,13 @@ export function useChat() {
     const updateProfile = async (updates: { username?: string, status?: string }) => {
         if (!currentUser) return
 
+        if (currentUser.id.startsWith('guest-') || currentUser.isGuest) {
+            const updated = { ...currentUser, ...updates }
+            setCurrentUser(updated)
+            document.cookie = `forreal_guest_user=${encodeURIComponent(JSON.stringify(updated))}; path=/; max-age=31536000`
+            return
+        }
+
         const { error } = await supabase
             .from('profiles')
             .update(updates)
@@ -586,6 +977,7 @@ export function useChat() {
         activeRoomId,
         unreadCounts,
         roomModes,
+        typingRooms,
         setActiveRoomId,
         sendMessage,
         sendTyping,

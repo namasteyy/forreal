@@ -5,6 +5,7 @@ interface UserProfile {
     username: string
     avatar_url: string
     status: string
+    isGuest?: boolean
 }
 
 interface ChatState {

@@ -54,7 +54,20 @@ export async function middleware(request: NextRequest) {
         }
     )
 
-    const { data: { user } } = await supabase.auth.getUser()
+    let user = null
+    const guestUserCookie = request.cookies.get('forreal_guest_user')
+    if (guestUserCookie) {
+        try {
+            user = JSON.parse(decodeURIComponent(guestUserCookie.value))
+        } catch (e) {
+            console.error('Failed to parse guest user cookie in middleware', e)
+        }
+    }
+
+    if (!user) {
+        const { data } = await supabase.auth.getUser()
+        user = data?.user || null
+    }
 
     // Protected routes logic
     const isAuthPage = request.nextUrl.pathname.startsWith('/login')

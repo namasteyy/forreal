@@ -9,7 +9,7 @@ import { format } from 'date-fns'
 import { CoachPanel } from './CoachPanel'
 
 export function ChatWindow() {
-    const { activeRoomId, messages, currentUser, sendMessage, rooms, sendTyping, setActiveRoomId, deleteMessage, reactToMessage } = useChat()
+    const { activeRoomId, messages, currentUser, sendMessage, rooms, sendTyping, setActiveRoomId, deleteMessage, reactToMessage, typingRooms } = useChat()
     const [newMessage, setNewMessage] = useState('')
     const [replyingTo, setReplyingTo] = useState<any | null>(null)
 
@@ -167,7 +167,11 @@ export function ChatWindow() {
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column' }}>
                                 <div style={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.01em' }}>{activeRoom.name}</div>
-                                <div style={{ fontSize: 10, color: '#5fe49a', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Active Now</div>
+                                {typingRooms?.[activeRoomId] ? (
+                                    <div style={{ fontSize: 10, color: '#a371ff', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }} className="animate-pulse">Typing...</div>
+                                ) : (
+                                    <div style={{ fontSize: 10, color: '#5fe49a', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Active Now</div>
+                                )}
                             </div>
                         </>
                     ) : (
