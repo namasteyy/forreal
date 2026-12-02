@@ -73,9 +73,8 @@ export async function middleware(request: NextRequest) {
     const isAuthPage = request.nextUrl.pathname.startsWith('/login')
     const isCallbackPage = request.nextUrl.pathname.startsWith('/auth')
     const isRootPage = request.nextUrl.pathname === '/'
-    const isLandingHtml = request.nextUrl.pathname === '/landing.html'
 
-    if (!user && !isAuthPage && !isCallbackPage && !isRootPage && !isLandingHtml) {
+    if (!user && !isAuthPage && !isCallbackPage && !isRootPage) {
         return NextResponse.redirect(new URL('/login', request.url))
     }
 

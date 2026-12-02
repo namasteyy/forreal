@@ -1,12 +1,16 @@
 {
-  "name": "aichat",
-  "version": "0.1.0",
+  "name": "forreal",
+  "version": "0.2.0",
   "private": true,
+  "description": "Real-time messaging web app with integrated AI communication coaching",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/**/*.test.ts",
+    "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
     "@supabase/ssr": "^0.8.0",
