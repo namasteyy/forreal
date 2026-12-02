@@ -1,96 +1,196 @@
 @import "tailwindcss";
 
 :root {
-  /* Modern Aether Palette (Light Mode Default) */
-  --background: #fafafa;
-  /* Zinc-50 */
-  --foreground: #18181b;
-  /* Zinc-900 */
+  color-scheme: light dark;
 
-  /* Violet Accents */
-  --primary: #7c3aed;
-  /* Violet-600 */
-  --primary-foreground: #ffffff;
-  --secondary: #f4f4f5;
-  /* Zinc-100 */
-  --secondary-foreground: #18181b;
+  /* Apple iMessage Light Palette */
+  --im-app-bg: #f5f5f7;
+  --im-panel-bg: rgba(255, 255, 255, 0.86);
+  --im-panel-solid: #ffffff;
+  --im-panel-header: rgba(246, 246, 248, 0.82);
+  --im-rail-bg: rgba(242, 242, 247, 0.85);
+  --im-canvas-bg: #ffffff;
+  --im-incoming: #e9e9eb;
+  --im-outgoing: linear-gradient(180deg, #1e90ff 0%, #007aff 100%);
+  --im-outgoing-solid: #007aff;
+  --im-accent: #007aff;
+  --im-accent-hover: #0066d6;
+  --im-accent-subtle: rgba(0, 122, 255, 0.12);
+  --im-green: #34c759;
+  --im-text-primary: #1d1d1f;
+  --im-text-secondary: #8e8e93;
+  --im-border: rgba(60, 60, 67, 0.12);
+  --im-hover: rgba(0, 0, 0, 0.045);
+  --im-active: rgba(0, 122, 255, 0.12);
+  --im-input-bg: rgba(255, 255, 255, 0.92);
+  --im-search-bg: rgba(118, 118, 128, 0.12);
+  --im-pill-bg: rgba(242, 242, 247, 0.92);
+  --im-scrollbar-thumb: rgba(0, 0, 0, 0.22);
 
-  /* Chat Specifics */
-  --app-background: #f4f4f5;
-  /* Zinc-100 */
-  --chat-background: #ffffff;
-  --panel-header-background: rgba(255, 255, 255, 0.8);
-  --panel-background: #ffffff;
+  /* Coach Accent (Apple Intelligence / Violet-Indigo blend) */
+  --coach-accent: #5856d6;
+  --coach-accent-soft: rgba(88, 86, 214, 0.12);
 
-  --incoming-background: #f4f4f5;
-  /* Zinc-100 */
-  --outgoing-background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
-  /* Violet Gradient */
+  /* Compatibility tokens mapped to iMessage */
+  --wa-app-bg: var(--im-app-bg);
+  --wa-panel-bg: var(--im-panel-solid);
+  --wa-panel-header: var(--im-panel-header);
+  --wa-rail-bg: var(--im-rail-bg);
+  --wa-chat-bg: var(--im-canvas-bg);
+  --wa-incoming: var(--im-incoming);
+  --wa-outgoing: var(--im-outgoing);
+  --wa-accent: var(--im-accent);
+  --wa-accent-hover: var(--im-accent-hover);
+  --wa-accent-subtle: var(--im-accent-subtle);
+  --wa-text-primary: var(--im-text-primary);
+  --wa-text-secondary: var(--im-text-secondary);
+  --wa-border: var(--im-border);
+  --wa-hover: var(--im-hover);
+  --wa-active: var(--im-active);
+  --wa-tick-read: #007aff;
+  --wa-tick-default: #8e8e93;
+  --wa-input-bg: var(--im-input-bg);
+  --wa-search-bg: var(--im-search-bg);
+  --wa-pill-bg: var(--im-pill-bg);
+  --wa-scrollbar-thumb: var(--im-scrollbar-thumb);
 
-  --icon-gray: #a1a1aa;
-  /* Zinc-400 */
-  --text-primary: #18181b;
-  /* Zinc-900 */
-  --text-secondary: #71717a;
-  /* Zinc-500 */
+  --background: var(--im-app-bg);
+  --foreground: var(--im-text-primary);
+  --icon-gray: #6e6e73;
 }
 
 .dark {
-  /* Dark Mode Overrides */
-  --background: #09090b;
-  /* Zinc-950 */
-  --foreground: #fafafa;
-  /* Zinc-50 */
+  color-scheme: dark;
 
-  --primary: #8b5cf6;
-  /* Violet-500 */
-  --primary-foreground: #ffffff;
-  --secondary: #27272a;
-  /* Zinc-800 */
-  --secondary-foreground: #fafafa;
+  /* Apple iMessage Dark Palette */
+  --im-app-bg: #000000;
+  --im-panel-bg: rgba(28, 28, 30, 0.84);
+  --im-panel-solid: #1c1c1e;
+  --im-panel-header: rgba(28, 28, 30, 0.78);
+  --im-rail-bg: rgba(22, 22, 24, 0.88);
+  --im-canvas-bg: #000000;
+  --im-incoming: #262629;
+  --im-outgoing: linear-gradient(180deg, #0a84ff 0%, #0070e0 100%);
+  --im-outgoing-solid: #0a84ff;
+  --im-accent: #0a84ff;
+  --im-accent-hover: #409cff;
+  --im-accent-subtle: rgba(10, 132, 255, 0.18);
+  --im-green: #30d158;
+  --im-text-primary: #f5f5f7;
+  --im-text-secondary: #8e8e93;
+  --im-border: rgba(255, 255, 255, 0.1);
+  --im-hover: rgba(255, 255, 255, 0.065);
+  --im-active: rgba(10, 132, 255, 0.2);
+  --im-input-bg: rgba(44, 44, 46, 0.72);
+  --im-search-bg: rgba(118, 118, 128, 0.24);
+  --im-pill-bg: rgba(44, 44, 46, 0.88);
+  --im-scrollbar-thumb: rgba(255, 255, 255, 0.2);
 
-  --app-background: #0a0710;
-  --chat-background: #0a0710;
-  --panel-header-background: rgba(10, 7, 16, 0.8);
-  --panel-background: #110d1a;
+  --coach-accent: #7d7aff;
+  --coach-accent-soft: rgba(125, 122, 255, 0.18);
 
-  --incoming-background: #16121e;
-  /* Darker Purple */
-  --outgoing-background: linear-gradient(135deg, #a371ff 0%, #7c4ddb 100%);
+  --icon-gray: #98989d;
+}
 
-  --icon-gray: #666;
-  --text-primary: #fff;
-  --text-secondary: rgba(255,255,255,0.4);
+.light {
+  color-scheme: light;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+}
 
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-
-  --color-app-background: var(--app-background);
-  --color-chat-background: var(--chat-background);
-  --color-panel-header-background: var(--panel-header-background);
-  --color-panel-background: var(--panel-background);
-
-  --color-incoming-background: var(--incoming-background);
-  --color-outgoing-background: var(--outgoing-background);
-
-  --color-icon-gray: var(--icon-gray);
-  --color-text-primary: var(--text-primary);
-  --color-text-secondary: var(--text-secondary);
+html {
+  accent-color: var(--im-accent);
 }
 
 body {
-  background: var(--app-background);
-  color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  /* Momentum scrolling for iOS */
+  background: var(--im-app-bg);
+  color: var(--im-text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Apple Frosted Vibrancy */
+.im-vibrancy {
+  backdrop-filter: saturate(180%) blur(22px);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+}
+
+/* Native <dialog> modal scroll containment */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+}
+
+/* iMessage Typing Dots Animation (respects reduced motion) */
+.im-typing-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--im-text-secondary);
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .im-typing-dot {
+    animation: imDotPulse 1.3s infinite ease-in-out;
+  }
+  .im-typing-dot:nth-child(2) {
+    animation-delay: 0.18s;
+  }
+  .im-typing-dot:nth-child(3) {
+    animation-delay: 0.36s;
+  }
+}
+
+@keyframes imDotPulse {
+  0%, 60%, 100% {
+    transform: translateY(0) scale(0.9);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-3px) scale(1.1);
+    opacity: 0.95;
+  }
+}
+
+/* Accessible Scrollbar */
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--im-scrollbar-thumb) transparent;
+}
+
+@supports not (scrollbar-color: auto) {
+  .custom-scrollbar {
+    scrollbar-width: auto;
+  }
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: var(--im-scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* Subtle Apple Canvas Grid / Ambient Sheen (for optional wallpaper presets) */
+.wa-doodle-pattern {
+  background-image: radial-gradient(circle at 20% 20%, rgba(0, 122, 255, 0.035), transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(88, 86, 214, 0.035), transparent 45%);
 }
 
 /* Mobile Safe Area & Height Utilities */
@@ -109,13 +209,11 @@ body {
   }
 }
 
-/* Hide scrollbar for Chrome, Safari and Opera */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 
-/* Hide scrollbar for IE, Edge and Firefox */
 .no-scrollbar {
-  -ms-overflow-style: none; /* IE and Edge */
-  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

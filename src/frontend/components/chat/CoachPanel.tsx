@@ -1,32 +1,55 @@
+"use client"
+
 import React, { useState } from 'react'
+import {
+    AlertTriangle,
+    ArrowUp,
+    CheckCircle2,
+    RefreshCw,
+    Snowflake,
+    Sparkles,
+    X,
+} from 'lucide-react'
+import { motion } from 'framer-motion'
+import type { CoachInsights, CoachMode, CoachStyle } from '@/logic/types'
+import { cn } from '@/logic/utils'
 
 interface CoachPanelProps {
     isOpen: boolean
     onClose: () => void
     loading: boolean
     error: string | null
-    insights: {
-        interestScore: number
-        vibe: string
-        summary: string[]
-        suggestions: string[]
-    } | null
+    insights: CoachInsights | null
     onSuggestionClick: (text: string) => void
-    onRefresh: (prompt?: string, style?: string) => void
-    mode: 'work' | 'chill' | 'love' | null
-    onModeChange: (mode: 'work' | 'chill' | 'love' | null) => void
+    onSuggestionSend?: (text: string) => void
+    onRefresh: (prompt?: string, style?: CoachStyle) => void
+    mode: CoachMode
+    onModeChange: (mode: CoachMode) => void
+    stylePreset: CoachStyle
+    onStyleChange: (style: CoachStyle) => void
 }
 
-export function CoachPanel({ 
-    isOpen, 
-    onClose, 
-    loading, 
+const MODES: { id: CoachMode; label: string }[] = [
+    { id: 'chill', label: 'Chill' },
+    { id: 'work', label: 'Work' },
+    { id: 'love', label: 'Love' },
+]
+
+const STYLES: CoachStyle[] = ['Balanced', 'Witty', 'Warm', 'Direct', 'Flirty']
+
+export function CoachPanel({
+    isOpen,
+    onClose,
+    loading,
     error,
-    insights, 
+    insights,
     onSuggestionClick,
+    onSuggestionSend,
     onRefresh,
     mode,
-    onModeChange
+    onModeChange,
+    stylePreset,
+    onStyleChange,
 }: CoachPanelProps) {
     const [customPrompt, setCustomPrompt] = useState('')
 
@@ -34,167 +57,288 @@ export function CoachPanel({
 
     const handlePromptSubmit = (e: React.FormEvent) => {
         e.preventDefault()
-        onRefresh(customPrompt)
+        onRefresh(customPrompt.trim() || undefined, stylePreset)
     }
 
     return (
-        <aside style={{
-            position: 'absolute', top: 0, right: 0, bottom: 0, width: 340,
-            background: 'rgba(10, 7, 16, 0.95)', borderLeft: '1px solid rgba(255,255,255,0.06)',
-            backdropFilter: 'blur(20px)', display: 'flex', flexDirection: 'column',
-            overflow: 'auto', boxShadow: '-20px 0 40px rgba(0,0,0,0.5)', zIndex: 50,
-            color: '#fff', fontFamily: '"Inter", system-ui, sans-serif'
-        }}>
+        <motion.aside
+            initial={{ x: 28, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+            aria-label="Forreal AI Coach"
+            className="w-full sm:w-[350px] shrink-0 h-full bg-[var(--im-panel-bg)] im-vibrancy border-l border-[var(--im-border)] flex flex-col z-40 fixed right-0 top-0 bottom-0 lg:static shadow-2xl lg:shadow-none"
+        >
             {/* Header */}
-            <div style={{ display: 'flex', alignItems: 'center', padding: '18px 22px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                <span style={{ flex: 1, fontSize: 14, fontWeight: 700, letterSpacing: '-0.01em' }}>Forreal Coach</span>
-                <button onClick={onClose} style={{ width: 28, height: 28, background: 'rgba(255,255,255,0.04)', border: 'none', color: 'rgba(255,255,255,0.65)', borderRadius: 8, fontSize: 18, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
-            </div>
-
-            {/* Mode Selectors */}
-            <div style={{ padding: '20px 22px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                <div style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 10.5, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.42)', marginBottom: 12 }}>COACHING MODE</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                    {(['chill', 'work', 'love'] as const).map((m) => {
-                        const isActive = mode === m
-                        let activeStyle: React.CSSProperties = {}
-                        if (isActive) {
-                            if (m === 'chill') activeStyle = { background: 'rgba(16,185,129,0.15)', color: '#10b981', border: '1px solid rgba(16,185,129,0.3)' }
-                            else if (m === 'work') activeStyle = { background: 'rgba(59,130,246,0.15)', color: '#3b82f6', border: '1px solid rgba(59,130,246,0.3)' }
-                            else if (m === 'love') activeStyle = { background: 'rgba(236,72,153,0.15)', color: '#ec4899', border: '1px solid rgba(236,72,153,0.3)' }
-                        }
-                        return (
-                            <button
-                                key={m}
-                                onClick={() => onModeChange(m)}
-                                style={{
-                                    padding: '8px 4px',
-                                    fontSize: 11,
-                                    fontWeight: 700,
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.05em',
-                                    borderRadius: 8,
-                                    border: '1px solid rgba(255,255,255,0.06)',
-                                    background: 'rgba(255,255,255,0.02)',
-                                    color: 'rgba(255,255,255,0.4)',
-                                    cursor: 'pointer',
-                                    transition: 'all 0.2s',
-                                    ...activeStyle
-                                }}
-                            >
-                                {m}
-                            </button>
-                        )
-                    })}
+            <div className="px-4 py-3 bg-[var(--im-panel-header)] border-b border-[var(--im-border)] flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2.5">
+                    <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-[#007aff] to-[#af52de] text-white flex items-center justify-center shadow-xs">
+                        <Sparkles className="w-3.5 h-3.5" />
+                    </span>
+                    <div>
+                        <h2 className="text-[13.5px] font-semibold leading-tight">forreal Coach</h2>
+                        <span className="text-[10.5px] text-[var(--im-text-secondary)]">
+                            {insights?.source === 'groq' ? 'Groq Llama 3.3 70B' : 'Real-time Intent Coach'}
+                        </span>
+                    </div>
+                </div>
+                <div className="flex items-center gap-1">
+                    <button
+                        type="button"
+                        aria-label="Refresh insights"
+                        title="Refresh"
+                        disabled={loading}
+                        onClick={() => onRefresh(customPrompt.trim() || undefined, stylePreset)}
+                        className="p-1.5 rounded-full hover:bg-[var(--im-hover)] text-[var(--im-accent)] disabled:opacity-40 cursor-pointer"
+                    >
+                        <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />
+                    </button>
+                    <button
+                        type="button"
+                        aria-label="Close AI Coach"
+                        onClick={onClose}
+                        className="p-1.5 rounded-full hover:bg-[var(--im-hover)] text-[var(--im-text-secondary)] cursor-pointer"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
                 </div>
             </div>
 
-            {/* Error Message */}
-            {error && (
-                <div style={{ padding: '16px 22px', margin: '12px 22px', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', borderRadius: 12, color: '#ef4444', fontSize: 12, lineHeight: 1.4 }}>
-                    {error}
-                </div>
-            )}
-
-            {/* Loading Indicator */}
-            {loading && (
-                <div style={{ padding: '30px 22px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, color: 'rgba(255,255,255,0.5)', fontSize: 13 }}>
-                    <div className="animate-spin-custom" style={{ width: 20, height: 20, border: '2px solid rgba(163,113,255,0.3)', borderTopColor: '#a371ff', borderRadius: '50%' }} />
-                    Analyzing chat history...
-                    <style>{`
-                        @keyframes spin {
-                            to { transform: rotate(360deg); }
-                        }
-                        .animate-spin-custom {
-                            animation: spin 1s linear infinite;
-                        }
-                    `}</style>
-                </div>
-            )}
-
-            {/* Empty State */}
-            {!loading && !insights && !error && (
-                <div style={{ padding: '40px 22px', textAlign: 'center', color: 'rgba(255,255,255,0.35)', fontSize: 13, lineHeight: 1.6 }}>
-                    Select a coaching mode above to begin interpreting intent.
-                </div>
-            )}
-
-            {/* Insights Content */}
-            {!loading && insights && (
-                <>
-                    {/* Interest Score */}
-                    {insights.interestScore !== undefined && (
-                        <div style={{ padding: '20px 22px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                            <div style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 10.5, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.42)', marginBottom: 12 }}>ENGAGEMENT SCORE</div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                <div style={{ flex: 1, height: 6, background: 'rgba(255,255,255,0.06)', borderRadius: 3, overflow: 'hidden' }}>
-                                    <div style={{ 
-                                        width: `${insights.interestScore}%`, 
-                                        height: '100%', 
-                                        background: 'linear-gradient(90deg, #a371ff, #ff6bb5)', 
-                                        borderRadius: 3,
-                                        transition: 'width 0.5s ease-out'
-                                    }} />
-                                </div>
-                                <span style={{ fontSize: 13, fontWeight: 700, color: '#ff6bb5' }}>{insights.interestScore}%</span>
-                            </div>
+            <div className="flex-1 overflow-y-auto custom-scrollbar divide-y divide-[var(--im-border)]">
+                {/* iOS Segmented Mode & Tone Pills */}
+                <div className="p-4 space-y-3">
+                    <div>
+                        <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--im-text-secondary)] mb-1.5">
+                            Mode
                         </div>
-                    )}
-
-                    {/* Vibe Check */}
-                    <div style={{ padding: '20px 22px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                        <div style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 10.5, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.42)', marginBottom: 12 }}>VIBE CHECK</div>
-                        <div style={{ color: '#fff', fontSize: 14, fontWeight: 600 }}>{insights.vibe || "Listening for vibes..."}</div>
-                    </div>
-
-                    {/* Summary Points */}
-                    <div style={{ padding: '20px 22px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                        <div style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 10.5, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.42)', marginBottom: 12 }}>MEMORY & INSIGHTS</div>
-                        {insights.summary?.map((s, i) => (
-                            <div key={i} style={{ display: 'flex', gap: 10, fontSize: 13, lineHeight: 1.5, color: 'rgba(255,255,255,0.65)', padding: '6px 0' }}>
-                                <span style={{ color: '#a371ff', fontSize: 16, lineHeight: 1 }}>·</span>
-                                <span>{s}</span>
-                            </div>
-                        ))}
-                    </div>
-
-                    {/* Suggested Replies */}
-                    {insights.suggestions && insights.suggestions.length > 0 && (
-                        <div style={{ padding: '20px 22px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                            <div style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 10.5, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.42)', marginBottom: 12 }}>SUGGESTED REPLIES</div>
-                            {insights.suggestions.map((s, i) => (
-                                <button key={i} onClick={() => onSuggestionClick(s)} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '10px 14px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, color: '#fff', fontSize: 13, marginBottom: 8, cursor: 'pointer', transition: 'all 0.2s', outline: 'none' }}>
-                                    {s}
+                        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--im-search-bg)]">
+                            {MODES.map((m) => (
+                                <button
+                                    key={m.id}
+                                    type="button"
+                                    onClick={() => onModeChange(m.id)}
+                                    className={cn(
+                                        'py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer',
+                                        mode === m.id
+                                            ? 'bg-[var(--im-panel-solid)] text-[var(--im-text-primary)] shadow-xs'
+                                            : 'text-[var(--im-text-secondary)] hover:text-[var(--im-text-primary)]'
+                                    )}
+                                >
+                                    {m.label}
                                 </button>
                             ))}
                         </div>
-                    )}
-                </>
-            )}
+                    </div>
 
-            {/* Custom Directive Form */}
-            {mode && (
-                <div style={{ padding: '20px 22px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                    <div style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 10.5, letterSpacing: '0.18em', color: 'rgba(255,255,255,0.42)', marginBottom: 12 }}>GUIDE THE COACH</div>
-                    <form onSubmit={handlePromptSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div>
+                        <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--im-text-secondary)] mb-1.5">
+                            Tone
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                            {STYLES.map((st) => (
+                                <button
+                                    key={st}
+                                    type="button"
+                                    onClick={() => onStyleChange(st)}
+                                    className={cn(
+                                        'px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer',
+                                        stylePreset === st
+                                            ? 'bg-[var(--im-accent)] text-white'
+                                            : 'bg-[var(--im-search-bg)] text-[var(--im-text-secondary)] hover:text-[var(--im-text-primary)]'
+                                    )}
+                                >
+                                    {st}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+
+                {error && (
+                    <div className="p-4">
+                        <div className="p-3 rounded-2xl bg-[#ff3b30]/10 border border-[#ff3b30]/20 text-[#ff3b30] text-xs">
+                            {error}
+                        </div>
+                    </div>
+                )}
+
+                {loading && (
+                    <div className="p-8 flex flex-col items-center justify-center gap-2.5 text-xs text-[var(--im-text-secondary)]">
+                        <div className="w-6 h-6 border-2 border-[var(--im-accent)] border-t-transparent rounded-full animate-spin" />
+                        <span>Analyzing conversation...</span>
+                    </div>
+                )}
+
+                {!loading && !insights && !error && (
+                    <div className="p-8 text-center text-xs text-[var(--im-text-secondary)]">
+                        Tap refresh or select a mode to analyze this thread.
+                    </div>
+                )}
+
+                {!loading && insights && (
+                    <>
+                        {/* Engagement & Vibe */}
+                        <div className="p-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--im-text-secondary)]">
+                                    Engagement
+                                </span>
+                                <span className="text-sm font-bold text-[var(--im-accent)]">
+                                    {insights.interestScore}%
+                                </span>
+                            </div>
+                            <div className="h-2 rounded-full bg-[var(--im-search-bg)] overflow-hidden">
+                                <div
+                                    className="h-full rounded-full bg-gradient-to-r from-[#007aff] via-[#5856d6] to-[#af52de] transition-all duration-500"
+                                    style={{ width: `${insights.interestScore}%` }}
+                                />
+                            </div>
+
+                            <div className="pt-1">
+                                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--im-text-secondary)] mb-0.5">
+                                    Vibe Check
+                                </div>
+                                <div className="text-sm font-semibold text-[var(--im-text-primary)]">
+                                    {insights.vibe}
+                                </div>
+                                {insights.partnerStyle && (
+                                    <p className="text-xs text-[var(--im-text-secondary)] mt-1 leading-relaxed">
+                                        {insights.partnerStyle}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Green & Red Signals */}
+                        {(insights.greenFlags?.length > 0 || insights.redFlags?.length > 0) && (
+                            <div className="p-4 space-y-2">
+                                {insights.greenFlags?.map((flag, i) => (
+                                    <div
+                                        key={`g-${i}`}
+                                        className="flex items-start gap-2 p-2.5 rounded-2xl bg-[#34c759]/10 border border-[#34c759]/20 text-xs"
+                                    >
+                                        <CheckCircle2 className="w-4 h-4 text-[#34c759] shrink-0 mt-0.5" />
+                                        <span>{flag}</span>
+                                    </div>
+                                ))}
+                                {insights.redFlags?.map((flag, i) => (
+                                    <div
+                                        key={`r-${i}`}
+                                        className="flex items-start gap-2 p-2.5 rounded-2xl bg-[#ff9500]/10 border border-[#ff9500]/20 text-xs"
+                                    >
+                                        <AlertTriangle className="w-4 h-4 text-[#ff9500] shrink-0 mt-0.5" />
+                                        <span>{flag}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Takeaways */}
+                        {insights.summary?.length > 0 && (
+                            <div className="p-4 space-y-2">
+                                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--im-text-secondary)]">
+                                    Insights
+                                </div>
+                                <ul className="space-y-1.5">
+                                    {insights.summary.map((point, i) => (
+                                        <li
+                                            key={i}
+                                            className="text-xs text-[var(--im-text-secondary)] leading-relaxed flex gap-2"
+                                        >
+                                            <span className="text-[var(--im-accent)] font-bold">•</span>
+                                            <span>{point}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        )}
+
+                        {/* Suggested iMessage Replies */}
+                        {insights.suggestions?.length > 0 && (
+                            <div className="p-4 space-y-2">
+                                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--im-text-secondary)]">
+                                    Suggested Replies
+                                </div>
+                                <div className="space-y-2">
+                                    {insights.suggestions.map((text, i) => (
+                                        <div
+                                            key={i}
+                                            className="p-3 rounded-2xl bg-[var(--im-search-bg)] space-y-2"
+                                        >
+                                            <p className="text-xs leading-relaxed text-[var(--im-text-primary)]">
+                                                {text}
+                                            </p>
+                                            <div className="flex items-center justify-end gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onSuggestionClick(text)}
+                                                    className="px-2.5 py-1 rounded-full bg-[var(--im-panel-solid)] border border-[var(--im-border)] text-[11px] font-medium cursor-pointer hover:opacity-80"
+                                                >
+                                                    Draft
+                                                </button>
+                                                {onSuggestionSend && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onSuggestionSend(text)}
+                                                        className="px-2.5 py-1 rounded-full bg-[var(--im-accent)] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer hover:bg-[var(--im-accent-hover)]"
+                                                    >
+                                                        <ArrowUp className="w-3 h-3" strokeWidth={2.5} />
+                                                        Send
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Icebreaker */}
+                        {insights.icebreaker && (
+                            <div className="p-4 space-y-2">
+                                <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--im-accent)]">
+                                    <Snowflake className="w-3.5 h-3.5" />
+                                    Icebreaker
+                                </div>
+                                <div className="p-3 rounded-2xl bg-[var(--im-accent-subtle)] text-xs space-y-2">
+                                    <p>{insights.icebreaker}</p>
+                                    <div className="flex justify-end">
+                                        <button
+                                            type="button"
+                                            onClick={() => onSuggestionClick(insights.icebreaker)}
+                                            className="text-[11px] font-semibold text-[var(--im-accent)] hover:underline cursor-pointer"
+                                        >
+                                            Use in composer →
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </>
+                )}
+
+                {/* Custom Directive */}
+                <div className="p-4 space-y-2">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--im-text-secondary)]">
+                        Custom Goal
+                    </div>
+                    <form onSubmit={handlePromptSubmit} className="space-y-2">
                         <input
                             type="text"
                             value={customPrompt}
                             onChange={(e) => setCustomPrompt(e.target.value)}
-                            placeholder="e.g. 'Make me sound more funny'"
-                            style={{ padding: '10px 12px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, color: '#fff', fontSize: 12, outline: 'none' }}
+                            placeholder="e.g. 'Keep it witty and brief'"
+                            className="w-full px-3 py-2 rounded-xl bg-[var(--im-search-bg)] border border-[var(--im-border)] text-xs focus:outline-none focus:ring-2 focus:ring-[var(--im-accent)]/35"
                         />
-                        <button type="submit" disabled={loading} style={{ padding: '8px 12px', background: 'linear-gradient(135deg, #a371ff, #7c4ddb)', border: 'none', borderRadius: 8, color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer', transition: 'opacity 0.2s' }}>
-                            Update Insights
+                        <button
+                            type="submit"
+                            disabled={loading}
+                            className="w-full py-2 rounded-xl bg-[var(--im-accent)] hover:bg-[var(--im-accent-hover)] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                        >
+                            Update Coach
                         </button>
                     </form>
                 </div>
-            )}
-
-            {/* Footer */}
-            <div style={{ marginTop: 'auto', padding: '24px 22px', fontSize: 11, color: 'rgba(255,255,255,0.3)', fontStyle: 'italic', fontFamily: '"Instrument Serif", serif' }}>
-                Everything stays on your device. Forreal never reads above what you can see here.
             </div>
-        </aside>
+        </motion.aside>
     )
 }

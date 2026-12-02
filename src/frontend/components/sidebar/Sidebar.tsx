@@ -1,418 +1,669 @@
 "use client"
 
-import React from 'react'
-import { Search, MoreVertical, LogOut, ArrowLeft, Check, Edit2, Users, MessageSquare, Sun, Moon, Camera } from 'lucide-react'
-import { useTheme } from 'next-themes'
+import React, { useMemo, useRef, useState } from 'react'
+import {
+    Archive,
+    BellOff,
+    Check,
+    ChevronDown,
+    ChevronRight,
+    MoreHorizontal,
+    Pin,
+    Search,
+    SquarePen,
+    Trash2,
+    Users,
+    X,
+} from 'lucide-react'
+import { motion } from 'framer-motion'
+import { format, isToday, isYesterday } from 'date-fns'
 import { useChat } from '@/logic/hooks/useChat'
 import { cn } from '@/logic/utils'
-import { format } from 'date-fns'
-import { supabase } from '@/backend/supabase/client'
-import { useRouter } from 'next/navigation'
-import { motion, AnimatePresence } from 'framer-motion'
+import type { ChatFilter, Room, UserProfile } from '@/logic/types'
+import { StatusView } from './StatusView'
+import { CallsView } from './CallsView'
+import { StarredView } from './StarredView'
+import { SettingsView } from './SettingsView'
+
+function formatRoomTimestamp(iso?: string) {
+    if (!iso) return ''
+    const d = new Date(iso)
+    if (isToday(d)) return format(d, 'h:mm a')
+    if (isYesterday(d)) return 'Yesterday'
+    return format(d, 'MM/dd/yy')
+}
 
 export function Sidebar() {
-    const { rooms, activeRoomId, setActiveRoomId, loading, searchUsers, createPrivateRoom, updateProfile, currentUser, unreadCounts } = useChat()
-    const { theme, setTheme } = useTheme()
-    const [searchQuery, setSearchQuery] = React.useState('')
-    const [searchResults, setSearchResults] = React.useState<any[]>([])
-    const [isSearching, setIsSearching] = React.useState(false)
-    const [isMenuOpen, setIsMenuOpen] = React.useState(false)
-    const [isProfileOpen, setIsProfileOpen] = React.useState(false)
-    const [newUsername, setNewUsername] = React.useState('')
-    const [newStatus, setNewStatus] = React.useState('')
-    const [isEditingUsername, setIsEditingUsername] = React.useState(false)
-    const [isEditingStatus, setIsEditingStatus] = React.useState(false)
-    const router = useRouter()
+    const {
+        rooms,
+        allMessages,
+        activeRoomId,
+        setActiveRoomId,
+        loading,
+        searchUsers,
+        createPrivateRoom,
+        createGroupRoom,
+        unreadCounts,
+        typingRooms,
+        activeNavTab,
+        setActiveNavTab,
+        chatFilter,
+        setChatFilter,
+        updateRoomFlag,
+        clearChat,
+        contacts,
+    } = useChat()
+
+    const [searchQuery, setSearchQuery] = useState('')
+    const [remoteUsers, setRemoteUsers] = useState<UserProfile[]>([])
+    const [openContextRoomId, setOpenContextRoomId] = useState<string | null>(null)
+    const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false)
+
+    const [newModalMode, setNewModalMode] = useState<'chat' | 'group'>('chat')
+    const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([])
+    const [groupName, setGroupName] = useState('')
+    const [groupDescription, setGroupDescription] = useState('')
+    const [contactFilter, setContactFilter] = useState('')
+    const newDialogRef = useRef<HTMLDialogElement>(null)
 
     React.useEffect(() => {
-        if (currentUser) {
-            setNewUsername(currentUser.username || '')
-            setNewStatus(currentUser.status || '')
+        if (!searchQuery.trim()) {
+            setRemoteUsers([])
+            return
         }
-    }, [currentUser])
-
-    React.useEffect(() => {
-        if (searchQuery.trim()) {
-            setIsSearching(true)
-        } else {
-            setIsSearching(false)
-            setSearchResults([])
-        }
-
-        const delayDebounceFn = setTimeout(async () => {
-            if (searchQuery.trim()) {
-                const results = await searchUsers(searchQuery)
-                setSearchResults(results)
-                setIsSearching(false)
-            }
-        }, 500)
-
-        return () => clearTimeout(delayDebounceFn)
+        const timer = setTimeout(async () => {
+            const res = await searchUsers(searchQuery)
+            setRemoteUsers(res)
+        }, 350)
+        return () => clearTimeout(timer)
     }, [searchQuery, searchUsers])
 
-    const handleUserClick = async (userId: string) => {
+    const matchingMessages = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase()
+        if (!q) return []
+        return allMessages
+            .filter((m) => !m.deleted_for_everyone && m.type === 'text' && m.content.toLowerCase().includes(q))
+            .slice(-15)
+            .reverse()
+    }, [searchQuery, allMessages])
+
+    if (activeNavTab === 'status') return <StatusView />
+    if (activeNavTab === 'calls') return <CallsView />
+    if (activeNavTab === 'starred') return <StarredView />
+    if (activeNavTab === 'settings') return <SettingsView />
+
+    const isArchivedView = activeNavTab === 'archived'
+    const archivedCount = rooms.filter((r) => r.is_archived).length
+
+    const filteredRooms = rooms.filter((room) => {
+        if (isArchivedView) {
+            if (!room.is_archived) return false
+        } else {
+            if (room.is_archived) return false
+        }
+
+        if (chatFilter === 'unread' && !(unreadCounts[room.id] > 0)) return false
+        if (chatFilter === 'groups' && room.type !== 'group') return false
+        if (chatFilter === 'favorites' && !room.is_favorite) return false
+
+        if (searchQuery.trim()) {
+            const q = searchQuery.toLowerCase()
+            const matchesName = room.name.toLowerCase().includes(q)
+            const matchesLast = (room.last_message || '').toLowerCase().includes(q)
+            return matchesName || matchesLast
+        }
+        return true
+    })
+
+    const openNewModal = (mode: 'chat' | 'group') => {
+        setNewModalMode(mode)
+        setSelectedMemberIds([])
+        setGroupName('')
+        setGroupDescription('')
+        setContactFilter('')
+        setIsHeaderMenuOpen(false)
+        newDialogRef.current?.showModal()
+    }
+
+    const handleCreateGroup = async (e: React.FormEvent) => {
+        e.preventDefault()
+        if (!groupName.trim() || selectedMemberIds.length === 0) return
+        const roomId = await createGroupRoom(groupName, selectedMemberIds, groupDescription)
+        if (roomId) {
+            setActiveRoomId(roomId)
+            setActiveNavTab('chats')
+            newDialogRef.current?.close()
+        }
+    }
+
+    const handleStartPrivateChat = async (userId: string) => {
         const roomId = await createPrivateRoom(userId)
         if (roomId) {
             setActiveRoomId(roomId)
+            setActiveNavTab('chats')
             setSearchQuery('')
-            setSearchResults([])
+            newDialogRef.current?.close()
         }
     }
 
-    const handleLogout = async () => {
-        try {
-            await supabase.auth.signOut()
-        } catch (e) {
-            console.log('Error signing out', e)
-        }
-        document.cookie = 'forreal_guest_user=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT;'
-        router.push('/login')
-        router.refresh()
-        setIsMenuOpen(false)
-    }
+    const filterChips: { id: ChatFilter; label: string }[] = [
+        { id: 'all', label: 'All' },
+        { id: 'unread', label: 'Unread' },
+        { id: 'favorites', label: 'Known' },
+        { id: 'groups', label: 'Groups' },
+    ]
 
-    const handleUpdateProfile = async () => {
-        await updateProfile({ username: newUsername, status: newStatus })
-        setIsEditingUsername(false)
-        setIsEditingStatus(false)
-    }
-
-    // Profile Panel (Modernized & Premium)
-    if (isProfileOpen) {
-        return (
-            <motion.div
-                initial={{ x: -20, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                className="flex flex-col h-full bg-[#f8fafc] dark:bg-[#0a0f1d] w-full md:w-[400px] border-r border-gray-100 dark:border-gray-800/50 pt-safe"
-            >
-                {/* Premium Banner Header */}
-                <div className="h-[220px] bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-500 relative p-8 flex flex-col justify-end text-white shrink-0 pt-[calc(2rem+env(safe-area-inset-top))]">
-                    <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -mr-32 -mt-32 pointer-events-none" />
-                    <div className="absolute bottom-0 left-0 w-32 h-32 bg-purple-400/20 rounded-full blur-2xl -ml-16 -mb-16 pointer-events-none" />
-
-                    <button
-                        onClick={() => setIsProfileOpen(false)}
-                        className="absolute top-[calc(1.5rem+env(safe-area-inset-top))] left-6 p-2.5 bg-white/10 hover:bg-white/20 backdrop-blur-xl rounded-full transition-all active:scale-95 border border-white/10 z-20 group"
-                    >
-                        <ArrowLeft className="w-5 h-5 group-hover:-translate-x-0.5 transition-transform" />
-                    </button>
-
-                    <div className="relative z-10">
-                        <motion.h2
-                            initial={{ y: 20, opacity: 0 }}
-                            animate={{ y: 0, opacity: 1 }}
-                            className="text-4xl font-black mb-2 tracking-tight"
-                        >
-                            Profile
-                        </motion.h2>
-                        <motion.p
-                            initial={{ y: 20, opacity: 0 }}
-                            animate={{ y: 0, opacity: 1 }}
-                            transition={{ delay: 0.1 }}
-                            className="text-white/80 text-sm font-medium tracking-wide"
-                        >
-                            Customize your digital identity
-                        </motion.p>
-                    </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto custom-scrollbar px-6 pt-10 pb-10 bg-transparent pb-safe">
-                    {/* Centered Avatar with Glow - Now fully below banner */}
-                    <div className="relative mb-12 flex justify-center">
-                        <motion.div
-                            initial={{ scale: 0.8, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            transition={{ type: "spring", damping: 15 }}
-                            className="relative group"
-                        >
-                            <div className="absolute inset-0 bg-gradient-to-tr from-purple-500 to-pink-500 rounded-full blur-xl opacity-20 group-hover:opacity-40 transition-opacity" />
-                            <div className="w-36 h-36 rounded-full ring-8 ring-white dark:ring-[#0a0f1d] bg-gray-200 overflow-hidden relative shadow-2xl z-10">
-                                <img
-                                    src={currentUser?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${currentUser?.username}`}
-                                    alt="Profile"
-                                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                                />
-                                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[10px] font-black tracking-widest uppercase flex-col gap-1 transition-all cursor-pointer">
-                                    <Camera className="w-6 h-6 mb-1" />
-                                    <span>Change</span>
-                                </div>
-                            </div>
-                            {/* Discrete indicator button */}
-                            <button className="absolute bottom-1 right-1 w-10 h-10 bg-gradient-to-tr from-purple-600 to-pink-500 rounded-full border-4 border-white dark:border-[#0a0f1d] shadow-lg flex items-center justify-center text-white z-20 hover:scale-110 transition-transform active:scale-95">
-                                <Camera className="w-4 h-4" />
-                            </button>
-                        </motion.div>
-                    </div>
-
-                    <div className="space-y-6">
-                        {/* Display Name Card */}
-                        <motion.div
-                            initial={{ y: 20, opacity: 0 }}
-                            animate={{ y: 0, opacity: 1 }}
-                            transition={{ delay: 0.2 }}
-                            className="bg-white dark:bg-gray-900/40 backdrop-blur-xl rounded-[28px] p-6 shadow-sm border border-white dark:border-white/5"
-                        >
-                            <div className="flex items-center gap-3 mb-4 text-purple-600 dark:text-purple-400">
-                                <Users className="w-5 h-5" />
-                                <label className="text-xs font-black uppercase tracking-[0.2em] opacity-80">Display Name</label>
-                            </div>
-
-                            <div className="relative">
-                                {isEditingUsername ? (
-                                    <div className="flex items-center gap-3">
-                                        <input
-                                            type="text"
-                                            value={newUsername}
-                                            onChange={(e) => setNewUsername(e.target.value)}
-                                            className="w-full bg-gray-50 dark:bg-[#1a1f2e] px-5 py-4 rounded-2xl focus:outline-none focus:ring-2 focus:ring-purple-500/30 text-gray-900 dark:text-gray-100 font-bold transition-all border border-transparent focus:border-purple-500/30"
-                                            autoFocus
-                                        />
-                                        <button
-                                            onClick={handleUpdateProfile}
-                                            className="p-4 bg-emerald-500 text-white rounded-2xl shadow-lg shadow-emerald-500/20 hover:scale-105 active:scale-95 transition-all"
-                                        >
-                                            <Check className="w-5 h-5" />
-                                        </button>
-                                    </div>
-                                ) : (
-                                    <div
-                                        className="flex items-center justify-between group/field cursor-pointer p-1"
-                                        onClick={() => setIsEditingUsername(true)}
-                                    >
-                                        <span className="text-gray-900 dark:text-white font-black text-2xl tracking-tight leading-none group-hover/field:text-purple-600 transition-colors">
-                                            {currentUser?.username}
-                                        </span>
-                                        <div className="p-2.5 bg-gray-50 dark:bg-white/5 rounded-xl opacity-0 group-hover/field:opacity-100 transition-all active:scale-95">
-                                            <Edit2 className="w-4 h-4 text-gray-400" />
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        </motion.div>
-
-                        {/* Status Card */}
-                        <motion.div
-                            initial={{ y: 20, opacity: 0 }}
-                            animate={{ y: 0, opacity: 1 }}
-                            transition={{ delay: 0.3 }}
-                            className="bg-white dark:bg-gray-900/40 backdrop-blur-xl rounded-[28px] p-6 shadow-sm border border-white dark:border-white/5"
-                        >
-                            <div className="flex items-center gap-3 mb-4 text-blue-600 dark:text-blue-400">
-                                <MessageSquare className="w-5 h-5" />
-                                <label className="text-xs font-black uppercase tracking-[0.2em] opacity-80">Bio / Status</label>
-                            </div>
-
-                            <div className="relative">
-                                {isEditingStatus ? (
-                                    <div className="flex items-center gap-3">
-                                        <textarea
-                                            value={newStatus}
-                                            onChange={(e) => setNewStatus(e.target.value)}
-                                            rows={2}
-                                            className="w-full bg-gray-50 dark:bg-[#1a1f2e] px-5 py-4 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-gray-900 dark:text-gray-100 font-medium transition-all border border-transparent focus:border-blue-500/30 resize-none text-sm"
-                                            autoFocus
-                                            placeholder="What's on your mind?"
-                                        />
-                                        <button
-                                            onClick={handleUpdateProfile}
-                                            className="p-4 bg-emerald-500 text-white rounded-2xl shadow-lg shadow-emerald-500/20 hover:scale-105 active:scale-95 transition-all self-end"
-                                        >
-                                            <Check className="w-5 h-5" />
-                                        </button>
-                                    </div>
-                                ) : (
-                                    <div
-                                        className="flex items-center justify-between group/field cursor-pointer p-1"
-                                        onClick={() => setIsEditingStatus(true)}
-                                    >
-                                        <p className="text-gray-600 dark:text-gray-400 text-base font-medium leading-relaxed group-hover/field:text-gray-900 dark:group-hover:text-gray-100 transition-colors italic">
-                                            "{currentUser?.status || "Hey there! I am using ForReal."}"
-                                        </p>
-                                        <div className="p-2.5 bg-gray-50 dark:bg-white/5 rounded-xl opacity-0 group-hover/field:opacity-100 transition-all active:scale-95 shrink-0 ml-4">
-                                            <Edit2 className="w-4 h-4 text-gray-400" />
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        </motion.div>
-                    </div>
-                </div>
-            </motion.div>
-        )
-    }
+    const modalContacts = contacts.filter((c) =>
+        c.username.toLowerCase().includes(contactFilter.toLowerCase())
+    )
 
     return (
-        <div className="flex flex-col h-full bg-[#0a0710] w-full md:w-[400px] border-r border-white/5 relative z-10 font-sans text-white">
-            {/* Modern Header */}
-            <div className="px-6 py-5 flex justify-between items-center bg-[#0a0710]/80 backdrop-blur-xl sticky top-0 z-20 border-b border-white/5 pt-[calc(1.25rem+env(safe-area-inset-top))]">
-                <div onClick={() => setIsProfileOpen(true)} className="flex items-center gap-3 cursor-pointer group">
-                    <div className="relative">
-                        <div className="w-9 h-9 rounded-full bg-white/5 overflow-hidden ring-1 ring-white/10 group-hover:ring-purple-500/40 transition-all">
-                            <img src={currentUser?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${currentUser?.username}`} alt="Me" className="w-full h-full object-cover" />
-                        </div>
-                        <div className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-[#0a0710] rounded-full"></div>
-                    </div>
-                    <div>
-                        <h2 className="font-bold text-white text-[15px] leading-tight tracking-tight">forreal</h2>
-                        <span className="text-[10px] text-green-500/80 font-medium tracking-wider uppercase">beyond texting</span>
-                    </div>
+        <div className="flex flex-col h-full bg-transparent text-[var(--im-text-primary)] relative select-none">
+            {/* macOS Messages Header */}
+            <header className="px-4 pt-3.5 pb-2.5 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2">
+                    <h1 className="text-[22px] font-bold tracking-[-0.025em]">
+                        {isArchivedView ? 'Archived' : 'forreal'}
+                    </h1>
                 </div>
 
-                <div className="relative">
-                    <button
-                        onClick={() => setIsMenuOpen(!isMenuOpen)}
-                        className="p-2 hover:bg-white/5 rounded-full transition-colors text-white/40 hover:text-white"
+                <div className="flex items-center gap-1 relative">
+                    <motion.button
+                        whileTap={{ scale: 0.9 }}
+                        type="button"
+                        aria-label="New message"
+                        title="New Message"
+                        onClick={() => openNewModal('chat')}
+                        className="p-2 rounded-lg text-[var(--im-accent)] hover:bg-[var(--im-hover)] transition-colors cursor-pointer"
                     >
-                        <MoreVertical className="w-5 h-5" />
-                    </button>
-                    <AnimatePresence>
-                        {isMenuOpen && (
-                            <motion.div
-                                initial={{ opacity: 0, scale: 0.95, y: 10 }}
-                                animate={{ opacity: 1, scale: 1, y: 0 }}
-                                exit={{ opacity: 0, scale: 0.95 }}
-                                className="absolute top-12 right-0 bg-[#16121e] shadow-2xl rounded-xl py-1.5 w-48 border border-white/10 overflow-hidden z-50"
-                            >
-                                <button
-                                    onClick={handleLogout}
-                                    className="w-full text-left px-4 py-2.5 hover:bg-white/5 text-red-400 text-sm font-medium flex items-center gap-2"
-                                >
-                                    <LogOut className="w-4 h-4" />
-                                    Sign Out
-                                </button>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
-                </div>
-            </div>
+                        <SquarePen className="w-[18px] h-[18px]" strokeWidth={1.8} />
+                    </motion.button>
 
-            {/* Search */}
-            <div className="px-5 py-4">
-                <div className="relative group">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                        <Search className="h-4 w-4 text-white/20 group-focus-within:text-purple-400 transition-colors" />
-                    </div>
+                    <motion.button
+                        whileTap={{ scale: 0.9 }}
+                        type="button"
+                        aria-label="New group"
+                        title="New Group"
+                        onClick={() => openNewModal('group')}
+                        className="p-2 rounded-lg text-[var(--icon-gray)] hover:bg-[var(--im-hover)] transition-colors cursor-pointer"
+                    >
+                        <Users className="w-[18px] h-[18px]" strokeWidth={1.8} />
+                    </motion.button>
+
+                    <motion.button
+                        whileTap={{ scale: 0.9 }}
+                        type="button"
+                        aria-label="More options"
+                        onClick={() => setIsHeaderMenuOpen(!isHeaderMenuOpen)}
+                        className="p-2 rounded-lg text-[var(--icon-gray)] hover:bg-[var(--im-hover)] transition-colors cursor-pointer"
+                    >
+                        <MoreHorizontal className="w-[18px] h-[18px]" strokeWidth={1.8} />
+                    </motion.button>
+
+                    {isHeaderMenuOpen && (
+                        <div className="absolute right-0 top-10 w-48 rounded-2xl bg-[var(--im-panel-solid)] im-vibrancy border border-[var(--im-border)] shadow-2xl py-1.5 z-50 text-[13px]">
+                            <button
+                                type="button"
+                                onClick={() => openNewModal('group')}
+                                className="w-full text-left px-4 py-2 hover:bg-[var(--im-accent)] hover:text-white transition-colors cursor-pointer"
+                            >
+                                New Group
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setActiveNavTab('starred')
+                                    setIsHeaderMenuOpen(false)
+                                }}
+                                className="w-full text-left px-4 py-2 hover:bg-[var(--im-accent)] hover:text-white transition-colors cursor-pointer"
+                            >
+                                Saved Messages
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setActiveNavTab('settings')
+                                    setIsHeaderMenuOpen(false)
+                                }}
+                                className="w-full text-left px-4 py-2 hover:bg-[var(--im-accent)] hover:text-white transition-colors cursor-pointer"
+                            >
+                                Settings...
+                            </button>
+                        </div>
+                    )}
+                </div>
+            </header>
+
+            {/* Apple Search Bar & Filter Pills */}
+            <div className="px-3.5 pb-2.5 space-y-2 border-b border-[var(--im-border)]">
+                <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[var(--im-text-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                        type="text"
-                        placeholder="Search people..."
-                        className="block w-full pl-10 pr-3 py-2.5 border border-white/5 rounded-xl leading-5 bg-white/5 text-white placeholder-white/20 focus:outline-none focus:ring-1 focus:ring-purple-500/30 focus:bg-white/10 transition-all text-sm"
+                        type="search"
+                        aria-label="Search messages"
+                        placeholder="Search"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
+                        className="w-full pl-8 pr-3 py-1.5 rounded-[10px] bg-[var(--im-search-bg)] text-[13px] text-[var(--im-text-primary)] placeholder-[var(--im-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--im-accent)]/40"
                     />
                 </div>
-            </div>
 
-            {/* List */}
-            <div className="flex-1 overflow-y-auto custom-scrollbar px-3 space-y-1 pb-4">
-                {searchQuery ? (
-                    <div className="space-y-1">
-                        <div className="px-3 py-2 text-[10px] font-bold text-white/20 uppercase tracking-[0.15em] mb-1">
-                            {isSearching ? 'Searching...' : 'Results'}
-                        </div>
-                        {searchResults.length === 0 && !isSearching ? (
-                            <div className="text-center py-8 text-white/40 text-sm italic">
-                                <Users className="w-8 h-8 mx-auto mb-2 opacity-10" />
-                                No users found
-                            </div>
-                        ) : (
-                            searchResults.map((user) => (
-                                <motion.div
-                                    initial={{ opacity: 0, y: 5 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    key={user.id}
-                                    onClick={() => handleUserClick(user.id)}
-                                    className="flex items-center p-3 cursor-pointer hover:bg-white/5 rounded-xl transition-all border border-transparent group"
-                                >
-                                    <div className="w-11 h-11 rounded-full bg-white/5 overflow-hidden mr-3.5 flex-shrink-0 ring-1 ring-white/10 group-hover:ring-purple-500/30 transition-all">
-                                        <img src={user.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${user.username}`} alt={user.username} className="w-full h-full object-cover" />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <h3 className="text-white font-semibold text-sm truncate">{user.username}</h3>
-                                        <p className="text-[11px] text-white/40 truncate">{user.status || "Hey there! I am using ForReal."}</p>
-                                    </div>
-                                    <div className="opacity-0 group-hover:opacity-100 bg-purple-500/20 p-2 rounded-full text-purple-400 transition-all transform translate-x-2 group-hover:translate-x-0">
-                                        <MessageSquare className="w-4 h-4" />
-                                    </div>
-                                </motion.div>
-                            ))
-                        )}
-                    </div>
-                ) : (
-                    loading ? (
-                        <div className="flex flex-col items-center justify-center h-40 gap-3 text-white/20">
-                            <div className="w-5 h-5 border-2 border-purple-500/50 border-t-transparent rounded-full animate-spin" />
-                            <span className="text-[10px] font-bold uppercase tracking-widest">Loading...</span>
-                        </div>
-                    ) : rooms.length === 0 ? (
-                        <div className="text-center py-16 px-4 text-white/30">
-                            <div className="w-14 h-14 bg-white/5 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-white/5">
-                                <MessageSquare className="w-6 h-6 text-white/20" strokeWidth={1.5} />
-                            </div>
-                            <h3 className="text-white text-sm font-semibold mb-1 tracking-tight">No chats yet</h3>
-                            <p className="text-[11px] text-white/40">Search for a friend to start chatting.</p>
-                        </div>
-                    ) : (
-                        rooms.map((room) => (
-                            <motion.div
-                                layout
-                                key={room.id}
-                                onClick={() => setActiveRoomId(room.id)}
+                {!isArchivedView && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                        {filterChips.map((chip) => (
+                            <button
+                                key={chip.id}
+                                type="button"
+                                onClick={() => setChatFilter(chip.id)}
                                 className={cn(
-                                    "flex items-center p-3 cursor-pointer rounded-xl transition-all border group relative overflow-hidden",
-                                    activeRoomId === room.id
-                                        ? "bg-purple-500/8 border-purple-500/20 shadow-inner"
-                                        : "bg-transparent border-transparent hover:bg-white/5"
+                                    'px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer shrink-0',
+                                    chatFilter === chip.id
+                                        ? 'bg-[var(--im-accent)] text-white'
+                                        : 'bg-[var(--im-search-bg)] text-[var(--im-text-secondary)] hover:text-[var(--im-text-primary)]'
                                 )}
                             >
-                                <div className="relative w-11 h-11 mr-3.5 flex-shrink-0">
-                                    <div className={cn(
-                                        "w-full h-full rounded-full overflow-hidden ring-1 transition-all",
-                                        activeRoomId === room.id ? "ring-purple-500/50" : "ring-white/10 group-hover:ring-white/20"
-                                    )}>
-                                        <img src={room.image_url || `https://api.dicebear.com/7.x/initials/svg?seed=${room.name}`} alt={room.name} className="w-full h-full object-cover" />
-                                    </div>
-                                    {room.is_online && (
-                                        <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-[#0a0710] rounded-full z-10" />
-                                    )}
-                                </div>
-
-                                <div className="flex-1 min-w-0 z-10">
-                                    <div className="flex justify-between items-baseline mb-0.5">
-                                        <h3 className={cn(
-                                            "text-sm truncate transition-colors font-semibold",
-                                            activeRoomId === room.id ? "text-white" : 
-                                            unreadCounts[room.id] > 0 ? "text-white" : "text-white/70"
-                                        )}>
-                                            {room.name}
-                                        </h3>
-                                        <span className={cn(
-                                            "text-[10px] font-medium",
-                                            activeRoomId === room.id ? "text-purple-400" : 
-                                            unreadCounts[room.id] > 0 ? "text-purple-400" : "text-white/20"
-                                        )}>
-                                            {room.last_message_at ? format(new Date(room.last_message_at), 'HH:mm') : ''}
-                                        </span>
-                                    </div>
-                                    <div className="flex justify-between items-center">
-                                        <p className={cn(
-                                            "text-[11px] truncate transition-colors flex-1",
-                                            activeRoomId === room.id ? "text-white/60" : 
-                                            unreadCounts[room.id] > 0 ? "text-white/90" : "text-white/40"
-                                        )}>
-                                            {room.last_message || "Active now"}
-                                        </p>
-                                        {unreadCounts[room.id] > 0 && (
-                                            <div className="bg-purple-500 text-[#0a0710] text-[9px] font-black min-w-[16px] h-[16px] flex items-center justify-center rounded-full ml-2">
-                                                {unreadCounts[room.id]}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            </motion.div>
-                        ))
-                    )
+                                {chip.label}
+                            </button>
+                        ))}
+                    </div>
                 )}
             </div>
+
+            {/* Archived Shortcut */}
+            {!isArchivedView && archivedCount > 0 && !searchQuery && (
+                <button
+                    type="button"
+                    onClick={() => setActiveNavTab('archived')}
+                    className="mx-2 mt-1.5 px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-[var(--im-hover)] text-left cursor-pointer"
+                >
+                    <Archive className="w-4 h-4 text-[var(--im-accent)]" />
+                    <span className="flex-1 text-[13px] font-medium">Archived</span>
+                    <span className="text-xs font-semibold text-[var(--im-text-secondary)]">{archivedCount}</span>
+                </button>
+            )}
+
+            {/* Conversation List */}
+            <div className="flex-1 overflow-y-auto custom-scrollbar py-1.5 px-2 space-y-0.5">
+                {loading ? (
+                    <div className="flex items-center justify-center py-12 text-xs text-[var(--im-text-secondary)]">
+                        Loading messages...
+                    </div>
+                ) : filteredRooms.length === 0 && matchingMessages.length === 0 && remoteUsers.length === 0 ? (
+                    <div className="text-center py-14 px-6 text-[var(--im-text-secondary)]">
+                        <p className="text-sm font-medium text-[var(--im-text-primary)]">
+                            {isArchivedView ? 'No archived conversations' : 'No conversations'}
+                        </p>
+                        <p className="text-xs mt-1">Click the compose button to start a new chat.</p>
+                    </div>
+                ) : (
+                    <>
+                        <ul className="space-y-0.5">
+                            {filteredRooms.map((room: Room) => {
+                                const unread = unreadCounts[room.id] || 0
+                                const isActive = activeRoomId === room.id
+                                const isTyping = typingRooms[room.id]
+
+                                return (
+                                    <li key={room.id} className="relative group">
+                                        <div
+                                            onClick={() => {
+                                                setActiveRoomId(room.id)
+                                                setOpenContextRoomId(null)
+                                            }}
+                                            role="button"
+                                            tabIndex={0}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter' || e.key === ' ') {
+                                                    e.preventDefault()
+                                                    setActiveRoomId(room.id)
+                                                }
+                                            }}
+                                            className={cn(
+                                                'flex items-center gap-2.5 px-2.5 py-2.5 rounded-xl cursor-pointer transition-colors',
+                                                isActive
+                                                    ? 'bg-[var(--im-accent)] text-white shadow-xs'
+                                                    : 'hover:bg-[var(--im-hover)]'
+                                            )}
+                                        >
+                                            {/* Classic Apple Blue Unread Dot on Left */}
+                                            <div className="w-2.5 flex items-center justify-center shrink-0">
+                                                {unread > 0 && !isActive && (
+                                                    <span
+                                                        aria-label={`${unread} unread`}
+                                                        className="w-2.5 h-2.5 rounded-full bg-[var(--im-accent)]"
+                                                    />
+                                                )}
+                                            </div>
+
+                                            <div className="relative shrink-0">
+                                                <img
+                                                    src={
+                                                        room.image_url ||
+                                                        `https://api.dicebear.com/7.x/initials/svg?seed=${room.name}`
+                                                    }
+                                                    alt={room.name}
+                                                    className="w-11 h-11 rounded-full object-cover"
+                                                />
+                                                {room.type === 'private' && room.is_online && (
+                                                    <span
+                                                        className={cn(
+                                                            'absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[var(--im-green)] border-2',
+                                                            isActive
+                                                                ? 'border-[var(--im-accent)]'
+                                                                : 'border-[var(--im-panel-solid)]'
+                                                        )}
+                                                    />
+                                                )}
+                                            </div>
+
+                                            <div className="flex-1 min-w-0">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="font-semibold text-[14px] tracking-[-0.01em] truncate flex items-center gap-1">
+                                                        {room.name}
+                                                        {room.type === 'group' && (
+                                                            <Users
+                                                                className={cn(
+                                                                    'w-3 h-3 shrink-0',
+                                                                    isActive ? 'text-white/80' : 'text-[var(--im-text-secondary)]'
+                                                                )}
+                                                            />
+                                                        )}
+                                                    </span>
+                                                    <div
+                                                        className={cn(
+                                                            'flex items-center gap-0.5 text-[11px] shrink-0',
+                                                            isActive ? 'text-white/85' : 'text-[var(--im-text-secondary)]'
+                                                        )}
+                                                    >
+                                                        <span>{formatRoomTimestamp(room.last_message_at)}</span>
+                                                        <ChevronRight className="w-3 h-3 opacity-60" />
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex items-center justify-between gap-2 mt-0.5">
+                                                    <p
+                                                        className={cn(
+                                                            'text-[12.5px] leading-snug line-clamp-1 flex-1',
+                                                            isActive ? 'text-white/90' : 'text-[var(--im-text-secondary)]'
+                                                        )}
+                                                    >
+                                                        {isTyping ? 'Typing...' : room.last_message || 'No messages yet'}
+                                                    </p>
+
+                                                    <div className="flex items-center gap-1 shrink-0">
+                                                        {room.is_muted && (
+                                                            <BellOff
+                                                                className={cn(
+                                                                    'w-3 h-3',
+                                                                    isActive ? 'text-white/80' : 'text-[var(--im-text-secondary)]'
+                                                                )}
+                                                            />
+                                                        )}
+                                                        {room.is_pinned && (
+                                                            <Pin
+                                                                className={cn(
+                                                                    'w-3 h-3',
+                                                                    isActive ? 'text-white/80' : 'text-[var(--im-text-secondary)]'
+                                                                )}
+                                                            />
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            aria-label={`Options for ${room.name}`}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation()
+                                                                setOpenContextRoomId(
+                                                                    openContextRoomId === room.id ? null : room.id
+                                                                )
+                                                            }}
+                                                            className={cn(
+                                                                'opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 rounded transition-opacity cursor-pointer',
+                                                                isActive
+                                                                    ? 'hover:bg-white/20 text-white'
+                                                                    : 'hover:bg-[var(--im-border)] text-[var(--im-text-secondary)]'
+                                                            )}
+                                                        >
+                                                            <ChevronDown className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {openContextRoomId === room.id && (
+                                            <div className="absolute right-3 top-12 w-44 rounded-2xl bg-[var(--im-panel-solid)] border border-[var(--im-border)] shadow-2xl py-1.5 z-40 text-[13px]">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        updateRoomFlag(room.id, 'is_pinned')
+                                                        setOpenContextRoomId(null)
+                                                    }}
+                                                    className="w-full text-left px-3.5 py-1.5 hover:bg-[var(--im-accent)] hover:text-white flex items-center gap-2 cursor-pointer"
+                                                >
+                                                    <Pin className="w-3.5 h-3.5" />
+                                                    {room.is_pinned ? 'Unpin' : 'Pin'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        updateRoomFlag(room.id, 'is_muted')
+                                                        setOpenContextRoomId(null)
+                                                    }}
+                                                    className="w-full text-left px-3.5 py-1.5 hover:bg-[var(--im-accent)] hover:text-white flex items-center gap-2 cursor-pointer"
+                                                >
+                                                    <BellOff className="w-3.5 h-3.5" />
+                                                    {room.is_muted ? 'Show Alerts' : 'Hide Alerts'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        updateRoomFlag(room.id, 'is_archived')
+                                                        setOpenContextRoomId(null)
+                                                    }}
+                                                    className="w-full text-left px-3.5 py-1.5 hover:bg-[var(--im-accent)] hover:text-white flex items-center gap-2 cursor-pointer"
+                                                >
+                                                    <Archive className="w-3.5 h-3.5" />
+                                                    {room.is_archived ? 'Recover' : 'Archive'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        clearChat(room.id)
+                                                        setOpenContextRoomId(null)
+                                                    }}
+                                                    className="w-full text-left px-3.5 py-1.5 hover:bg-[#ff3b30] hover:text-white text-[#ff3b30] flex items-center gap-2 cursor-pointer"
+                                                >
+                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                    Delete Messages
+                                                </button>
+                                            </div>
+                                        )}
+                                    </li>
+                                )
+                            })}
+                        </ul>
+
+                        {searchQuery.trim() && matchingMessages.length > 0 && (
+                            <div className="mt-2 border-t border-[var(--im-border)] pt-2">
+                                <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--im-text-secondary)]">
+                                    Messages
+                                </div>
+                                <ul>
+                                    {matchingMessages.map((msg) => {
+                                        const room = rooms.find((r) => r.id === msg.room_id)
+                                        return (
+                                            <li key={msg.id}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setActiveRoomId(msg.room_id)
+                                                        setActiveNavTab('chats')
+                                                    }}
+                                                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--im-hover)] transition-colors cursor-pointer"
+                                                >
+                                                    <div className="flex justify-between text-xs">
+                                                        <span className="font-semibold">{room?.name || 'Chat'}</span>
+                                                        <span className="text-[var(--im-text-secondary)]">
+                                                            {formatRoomTimestamp(msg.created_at)}
+                                                        </span>
+                                                    </div>
+                                                    <p className="text-xs text-[var(--im-text-secondary)] truncate mt-0.5">
+                                                        {msg.content}
+                                                    </p>
+                                                </button>
+                                            </li>
+                                        )
+                                    })}
+                                </ul>
+                            </div>
+                        )}
+
+                        {searchQuery.trim() && remoteUsers.length > 0 && (
+                            <div className="mt-2 border-t border-[var(--im-border)] pt-2">
+                                <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--im-text-secondary)]">
+                                    Contacts
+                                </div>
+                                <ul>
+                                    {remoteUsers.map((user) => (
+                                        <li key={user.id}>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleStartPrivateChat(user.id)}
+                                                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-[var(--im-hover)] text-left cursor-pointer"
+                                            >
+                                                <img
+                                                    src={user.avatar_url}
+                                                    alt={user.username}
+                                                    className="w-9 h-9 rounded-full object-cover"
+                                                />
+                                                <div className="min-w-0">
+                                                    <div className="text-sm font-medium truncate">{user.username}</div>
+                                                    <div className="text-xs text-[var(--im-text-secondary)] truncate">
+                                                        {user.status}
+                                                    </div>
+                                                </div>
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        )}
+                    </>
+                )}
+            </div>
+
+            {/* New Message / Group Modal */}
+            <dialog
+                ref={newDialogRef}
+                closedby="any"
+                aria-labelledby="new-chat-modal-title"
+                className="m-auto w-full max-w-md rounded-2xl bg-[var(--im-panel-solid)] text-[var(--im-text-primary)] border border-[var(--im-border)] shadow-2xl p-0"
+            >
+                <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--im-border)]">
+                    <h2 id="new-chat-modal-title" className="font-semibold text-[15px]">
+                        {newModalMode === 'group' ? 'New Group' : 'New Chat'}
+                    </h2>
+                    <button
+                        type="button"
+                        aria-label="Close"
+                        onClick={() => newDialogRef.current?.close()}
+                        className="p-1.5 rounded-full hover:bg-[var(--im-hover)] text-[var(--im-text-secondary)] cursor-pointer"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
+                </div>
+
+                <div className="p-4 space-y-3">
+                    {newModalMode === 'group' && (
+                        <form id="create-group-form" onSubmit={handleCreateGroup} className="space-y-2.5">
+                            <input
+                                type="text"
+                                required
+                                value={groupName}
+                                onChange={(e) => setGroupName(e.target.value)}
+                                placeholder="Group Name"
+                                className="w-full px-3.5 py-2 rounded-xl bg-[var(--im-search-bg)] border border-[var(--im-border)] text-sm focus:outline-none focus:ring-2 focus:ring-[var(--im-accent)]/40"
+                                autoFocus
+                            />
+                            <input
+                                type="text"
+                                value={groupDescription}
+                                onChange={(e) => setGroupDescription(e.target.value)}
+                                placeholder="Description (optional)"
+                                className="w-full px-3.5 py-2 rounded-xl bg-[var(--im-search-bg)] border border-[var(--im-border)] text-xs focus:outline-none"
+                            />
+                        </form>
+                    )}
+
+                    <input
+                        type="search"
+                        value={contactFilter}
+                        onChange={(e) => setContactFilter(e.target.value)}
+                        placeholder="To: Search people..."
+                        className="w-full px-3.5 py-2 rounded-xl bg-[var(--im-search-bg)] border border-[var(--im-border)] text-sm focus:outline-none"
+                    />
+
+                    <ul className="max-h-60 overflow-y-auto custom-scrollbar divide-y divide-[var(--im-border)]">
+                        {modalContacts.map((contact) => {
+                            const isSelected = selectedMemberIds.includes(contact.id)
+                            return (
+                                <li key={contact.id}>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (newModalMode === 'chat') {
+                                                handleStartPrivateChat(contact.id)
+                                            } else {
+                                                setSelectedMemberIds((prev) =>
+                                                    prev.includes(contact.id)
+                                                        ? prev.filter((id) => id !== contact.id)
+                                                        : [...prev, contact.id]
+                                                )
+                                            }
+                                        }}
+                                        className="w-full flex items-center gap-3 px-2 py-2.5 hover:bg-[var(--im-hover)] rounded-xl text-left cursor-pointer"
+                                    >
+                                        <img
+                                            src={contact.avatar_url}
+                                            alt={contact.username}
+                                            className="w-10 h-10 rounded-full object-cover"
+                                        />
+                                        <div className="flex-1 min-w-0">
+                                            <div className="text-sm font-semibold truncate">{contact.username}</div>
+                                            <div className="text-xs text-[var(--im-text-secondary)] truncate">
+                                                {contact.status}
+                                            </div>
+                                        </div>
+                                        {newModalMode === 'group' && (
+                                            <span
+                                                className={cn(
+                                                    'w-5 h-5 rounded-full border flex items-center justify-center',
+                                                    isSelected
+                                                        ? 'bg-[var(--im-accent)] border-[var(--im-accent)] text-white'
+                                                        : 'border-[var(--im-text-secondary)]'
+                                                )}
+                                            >
+                                                {isSelected && <Check className="w-3.5 h-3.5" />}
+                                            </span>
+                                        )}
+                                    </button>
+                                </li>
+                            )
+                        })}
+                    </ul>
+
+                    {newModalMode === 'group' && (
+                        <button
+                            type="submit"
+                            form="create-group-form"
+                            disabled={!groupName.trim() || selectedMemberIds.length === 0}
+                            className="w-full py-2.5 rounded-xl bg-[var(--im-accent)] text-white font-semibold text-sm disabled:opacity-40 cursor-pointer"
+                        >
+                            Create ({selectedMemberIds.length} selected)
+                        </button>
+                    )}
+                </div>
+            </dialog>
         </div>
     )
 }
